@@ -34,7 +34,11 @@ public class BlockService extends AccessibilityService {
         else if (tiktok)
             block = text(root, "Add comment");
         else if (p.contains("settings") || p.contains("packageinstaller"))
-            block = text(root, "MAAR Blocker"); // stops switching off or uninstalling without a password
+            block = text(root, "MAAR Blocker") // stops switching off or uninstalling without a password
+                // ...but let the "activate device admin" screen through while protection is still off
+                && !(text(root, "until you enter an unlock password") && !((android.app.admin.DevicePolicyManager)
+                    getSystemService(DEVICE_POLICY_SERVICE)).isAdminActive(
+                    new android.content.ComponentName(this, AdminReceiver.class)));
 
         long now = System.currentTimeMillis();
         if (block && now - last > 1200) {

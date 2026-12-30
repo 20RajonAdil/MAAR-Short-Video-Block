@@ -1,6 +1,8 @@
 package com.maar.blocker;
 
 import android.app.Activity;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -24,6 +26,14 @@ public class MainActivity extends Activity {
         button(l, "1. Enable in Accessibility settings", new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
         });
+        button(l, "2. Turn on uninstall protection", new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivity(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin())
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "Stops MAAR Blocker being uninstalled until you enter an unlock password."));
+            }
+        });
         TextView info = new TextView(this);
         info.setText("\nTo stop the blocker, email " + Passwords.EMAIL + " to get a password.\n");
         l.addView(info);
@@ -41,6 +51,17 @@ public class MainActivity extends Activity {
         button(l, "Start blocking again", new View.OnClickListener() {
             public void onClick(View v) { setPaused(false); }
         });
+        button(l, "Allow uninstall (stop blocking first)", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false)) {
+                    Toast.makeText(MainActivity.this, "Enter a password first", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                DevicePolicyManager d = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+                if (d.isAdminActive(admin())) d.removeActiveAdmin(admin());
+                Toast.makeText(MainActivity.this, "You can uninstall now", Toast.LENGTH_SHORT).show();
+            }
+        });
         button(l, "Email for a password", new View.OnClickListener() {
             public void onClick(View v) {
                 try {
@@ -52,6 +73,8 @@ public class MainActivity extends Activity {
         });
         setContentView(l);
     }
+
+    private ComponentName admin() { return new ComponentName(this, AdminReceiver.class); }
 
     private void button(LinearLayout l, String text, View.OnClickListener c) {
         Button b = new Button(this);

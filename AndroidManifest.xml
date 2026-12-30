@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.maar.blocker" android:versionCode="1" android:versionName="1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.maar.blocker" android:versionCode="2" android:versionName="1.1">
  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33"/>
  <application android:label="MAAR Blocker" android:allowBackup="false" android:icon="@android:drawable/ic_lock_lock">
   <activity android:name=".MainActivity" android:exported="true">
@@ -8,5 +8,9 @@
    <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
    <meta-data android:name="android.accessibilityservice" android:resource="@xml/service"/>
   </service>
+  <receiver android:name=".AdminReceiver" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+   <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter>
+   <meta-data android:name="android.app.device_admin" android:resource="@xml/admin"/>
+  </receiver>
  </application>
 </manifest>

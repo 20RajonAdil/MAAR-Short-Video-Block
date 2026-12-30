@@ -13,12 +13,47 @@ import android.widget.Toast;
 public class BlockService extends AccessibilityService {
     private long last;
     private TextView cover;
+    private String front = "";
+    private final android.os.Handler timer = new android.os.Handler();
+    // A running game sends few or no events, so also check every few seconds for the window closing.
+    private final Runnable tick = new Runnable() {
+        public void run() {
+            AccessibilityNodeInfo r = getRootInActiveWindow();
+            stopGame(r != null && r.getPackageName() != null ? r.getPackageName().toString() : front);
+            timer.postDelayed(this, 5000);
+        }
+    };
+
+    @Override protected void onServiceConnected() {
+        timer.removeCallbacks(tick);
+        timer.post(tick);
+    }
+
+    @Override public boolean onUnbind(android.content.Intent i) {
+        timer.removeCallbacks(tick);
+        return super.onUnbind(i);
+    }
+
+    private void stopGame(String pkg) {
+        if (!GameTime.blocked(this, pkg)) return;
+        front = "";
+        performGlobalAction(GLOBAL_ACTION_HOME);
+        Toast.makeText(this, "Games are locked until " + GameTime.clock(
+            GameTime.prefs(this).getInt("start", 1200)), Toast.LENGTH_SHORT).show();
+    }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null) {
+            front = e.getPackageName().toString();
+            stopGame(front);
+        }
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || root.getPackageName() == null) return;
         String p = root.getPackageName().toString();
-        if (getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false)) { cover(false); return; }
+        boolean paused = getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false);
+        boolean settings = p.contains("settings") || p.contains("packageinstaller");
+        // While games are locked, settings stay protected even if short video blocking is stopped.
+        if (paused && !(settings && GameTime.locked(this))) { cover(false); return; }
 
         boolean tiktok = p.equals("com.zhiliaoapp.musically") || p.equals("com.ss.android.ugc.trill");
         // TikTok: cover the feed but leave the bottom bar, so + (upload) and Profile still work.
@@ -33,7 +68,7 @@ public class BlockService extends AccessibilityService {
             block = text(root, "Original audio") || text(root, "Reel details");
         else if (tiktok)
             block = text(root, "Add comment");
-        else if (p.contains("settings") || p.contains("packageinstaller"))
+        else if (settings)
             block = text(root, "MAAR Blocker") // stops switching off or uninstalling without a password
                 // ...but let the "activate device admin" screen through while protection is still off
                 && !(text(root, "until you enter an unlock password") && !((android.app.admin.DevicePolicyManager)

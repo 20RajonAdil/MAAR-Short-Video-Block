@@ -6,4 +6,8 @@ Install MAAR-Blocker.apk, open it, enable it under Accessibility.
 Optional: tap "Turn on uninstall protection". To remove the app, enter all 3 passwords, tap
 "Stop blocking", then "Allow uninstall".
 
+Game time (separate setting): pick "Play from" and "Play until", then "Save and lock". Games only
+open inside those hours, every day. Changing it needs all 3 passwords. If a game is not detected,
+add it with "Add games the phone did not detect" before saving.
+
 To stop blocking, email www.20rajan@gmail.com for the 3 passwords.

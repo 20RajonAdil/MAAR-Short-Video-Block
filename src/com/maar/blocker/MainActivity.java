@@ -10,7 +10,6 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
 import android.widget.*;
-import java.util.Arrays;
 
 public class MainActivity extends Activity {
     private TextView status;
@@ -35,17 +34,22 @@ public class MainActivity extends Activity {
             }
         });
         TextView info = new TextView(this);
-        info.setText("\nTo stop the blocker, email " + Passwords.EMAIL + " to get a password.\n");
+        info.setText("\nTo stop the blocker, email " + Passwords.EMAIL + " to get your 3 passwords.\n");
         l.addView(info);
-        final EditText pw = new EditText(this);
-        pw.setHint("Password");
-        pw.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        l.addView(pw);
+        final EditText[] pw = new EditText[Passwords.ALL.length];
+        for (int i = 0; i < pw.length; i++) {
+            pw[i] = new EditText(this);
+            pw[i].setHint("Password " + (i + 1));
+            pw[i].setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            l.addView(pw[i]);
+        }
         button(l, "Stop blocking", new View.OnClickListener() {
             public void onClick(View v) {
-                if (Arrays.asList(Passwords.ALL).contains(pw.getText().toString().trim())) setPaused(true);
-                else Toast.makeText(MainActivity.this, "Wrong password", Toast.LENGTH_SHORT).show();
-                pw.setText("");
+                boolean ok = true;
+                for (int i = 0; i < pw.length; i++) ok &= pw[i].getText().toString().trim().equals(Passwords.ALL[i]);
+                if (ok) setPaused(true);
+                else Toast.makeText(MainActivity.this, "All 3 passwords must be correct", Toast.LENGTH_SHORT).show();
+                for (EditText e : pw) e.setText("");
             }
         });
         button(l, "Start blocking again", new View.OnClickListener() {
@@ -54,7 +58,7 @@ public class MainActivity extends Activity {
         button(l, "Allow uninstall (stop blocking first)", new View.OnClickListener() {
             public void onClick(View v) {
                 if (!getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false)) {
-                    Toast.makeText(MainActivity.this, "Enter a password first", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, "Enter all 3 passwords first", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 DevicePolicyManager d = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
@@ -62,7 +66,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, "You can uninstall now", Toast.LENGTH_SHORT).show();
             }
         });
-        button(l, "Email for a password", new View.OnClickListener() {
+        button(l, "Email for passwords", new View.OnClickListener() {
             public void onClick(View v) {
                 try {
                     startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Passwords.EMAIL + "?subject=Unlock%20request")));
@@ -71,7 +75,9 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        setContentView(l);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(l);
+        setContentView(scroll);
     }
 
     private ComponentName admin() { return new ComponentName(this, AdminReceiver.class); }

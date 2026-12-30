@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.maar.blocker" android:versionCode="2" android:versionName="1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.maar.blocker" android:versionCode="3" android:versionName="1.2">
  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33"/>
  <application android:label="MAAR Blocker" android:allowBackup="false" android:icon="@android:drawable/ic_lock_lock">
   <activity android:name=".MainActivity" android:exported="true">

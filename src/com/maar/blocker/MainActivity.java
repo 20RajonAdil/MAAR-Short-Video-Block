@@ -70,6 +70,8 @@ public class MainActivity extends Activity {
             }
         });
         gameSection(l);
+        timedSection(l);
+        linkSection(l);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(l);
         setContentView(scroll);
@@ -91,7 +93,9 @@ public class MainActivity extends Activity {
             public void onClick(View v) { pick(false); }
         });
         extra = button(l, "Add games the phone did not detect", new View.OnClickListener() {
-            public void onClick(View v) { chooseApps(); }
+            public void onClick(View v) {
+                chooseApps(GameTime.prefs(MainActivity.this), "extra", "Also treat as games");
+            }
         });
         save = button(l, "Save and lock", new View.OnClickListener() {
             public void onClick(View v) {
@@ -108,6 +112,151 @@ public class MainActivity extends Activity {
         });
     }
 
+    private TextView timedStatus, linkStatus;
+    private Button pickApps, addApp, startTimed, stopTimed, removeLink;
+    private EditText hours, minutes;
+
+    private void heading(LinearLayout l, String text) {
+        TextView t = new TextView(this);
+        t.setText("\n" + text);
+        t.setTextSize(20);
+        l.addView(t);
+    }
+
+    private EditText field(LinearLayout l, String hint, int type) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setInputType(type);
+        l.addView(e);
+        return e;
+    }
+
+    private void timedSection(LinearLayout l) {
+        heading(l, "Timed block");
+        timedStatus = new TextView(this);
+        l.addView(timedStatus);
+        pickApps = button(l, "Choose installed games and apps", new View.OnClickListener() {
+            public void onClick(View v) { chooseApps(Locks.prefs(MainActivity.this), "apps", "Block these"); }
+        });
+        final EditText link = field(l, "Play Store link (app need not be installed)",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        addApp = button(l, "Add app from link", new View.OnClickListener() {
+            public void onClick(View v) {
+                String id = Links.appId(link.getText().toString());
+                if (id == null || id.equals(getPackageName()) || id.contains("settings")) {
+                    toast("Paste the app's Play Store link"); return;
+                }
+                Set<String> apps = Locks.apps(MainActivity.this);
+                apps.add(id);
+                Locks.prefs(MainActivity.this).edit().putStringSet("apps", apps).apply();
+                link.setText("");
+                refresh();
+            }
+        });
+        hours = field(l, "Hours", InputType.TYPE_CLASS_NUMBER);
+        minutes = field(l, "Minutes", InputType.TYPE_CLASS_NUMBER);
+        startTimed = button(l, "Lock for this long", new View.OnClickListener() {
+            public void onClick(View v) {
+                final long mins = number(hours) * 60 + number(minutes);
+                if (Locks.apps(MainActivity.this).isEmpty()) { toast("Choose at least one app"); return; }
+                if (mins < 1 || mins > 30 * 24 * 60) { toast("Enter a time between 1 minute and 30 days"); return; }
+                if (!ready()) return;
+                confirm("Block for " + mins / 60 + " h " + mins % 60 + " min? Ending it early needs all 3 passwords.",
+                    new Runnable() { public void run() { Locks.start(MainActivity.this, mins * 60000); refresh(); } });
+            }
+        });
+        stopTimed = button(l, "End timed block (3 passwords)", new View.OnClickListener() {
+            public void onClick(View v) {
+                withPasswords("End timed block", new Runnable() {
+                    public void run() { Locks.stop(MainActivity.this); releaseAdmin(); refresh(); }
+                });
+            }
+        });
+    }
+
+    private void linkSection(LinearLayout l) {
+        heading(l, "Blocked links");
+        linkStatus = new TextView(this);
+        l.addView(linkStatus);
+        final EditText link = field(l, "example.com or example.com/page",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        button(l, "Block and lock this link", new View.OnClickListener() {
+            public void onClick(View v) {
+                final String rule = Links.clean(link.getText().toString());
+                if (rule == null) { toast("That is not a web address"); return; }
+                if (!ready()) return;
+                confirm("Block " + rule + "? Removing it needs all 3 passwords.", new Runnable() {
+                    public void run() {
+                        Set<String> links = Locks.links(MainActivity.this);
+                        links.add(rule);
+                        Locks.prefs(MainActivity.this).edit().putStringSet("links", links).apply();
+                        link.setText("");
+                        refresh();
+                    }
+                });
+            }
+        });
+        removeLink = button(l, "Remove a link (3 passwords)", new View.OnClickListener() {
+            public void onClick(View v) {
+                final String[] all = Locks.links(MainActivity.this).toArray(new String[0]);
+                new AlertDialog.Builder(MainActivity.this).setTitle("Remove which link?")
+                    .setItems(all, new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, final int i) {
+                            withPasswords("Remove " + all[i], new Runnable() {
+                                public void run() {
+                                    Set<String> links = Locks.links(MainActivity.this);
+                                    links.remove(all[i]);
+                                    Locks.prefs(MainActivity.this).edit().putStringSet("links", links).apply();
+                                    releaseAdmin();
+                                    refresh();
+                                }
+                            });
+                        }
+                    }).setNegativeButton("Cancel", null).show();
+            }
+        });
+    }
+
+    private long number(EditText e) {
+        try { return Long.parseLong(e.getText().toString().trim()); } catch (NumberFormatException x) { return 0; }
+    }
+
+    /** A lock only holds with the blocker and uninstall protection both on. */
+    private boolean ready() {
+        if (!enabled()) { toast("Enable the blocker in Accessibility first"); return false; }
+        if (!adminOn()) { activateAdmin(); toast("Activate protection, then try again"); return false; }
+        return true;
+    }
+
+    private void confirm(String message, final Runnable yes) {
+        new AlertDialog.Builder(this).setMessage(message)
+            .setPositiveButton("Lock", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { yes.run(); }
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void refreshLocks() {
+        long left = (Locks.left(this) + 59999) / 60000;
+        StringBuilder names = new StringBuilder();
+        for (String p : Locks.apps(this)) {
+            String name = p;
+            try { name = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(p, 0)).toString(); }
+            catch (PackageManager.NameNotFoundException e) { name = p + " (not installed)"; }
+            names.append("\n\u2022 ").append(name);
+        }
+        timedStatus.setText((left > 0 ? "Locked for another " + left / 60 + " h " + left % 60 + " min"
+            : "Off. Choose apps, set a time, then lock.") + names);
+        pickApps.setEnabled(left == 0);
+        addApp.setEnabled(left == 0);
+        startTimed.setEnabled(left == 0);
+        stopTimed.setEnabled(left > 0);
+        Set<String> links = Locks.links(this);
+        StringBuilder list = new StringBuilder(links.isEmpty() ? "No links blocked." : "Locked:");
+        for (String s : links) list.append("\n\u2022 ").append(s);
+        linkStatus.setText(list);
+        removeLink.setEnabled(!links.isEmpty());
+    }
+
     private void pick(final boolean isStart) {
         int m = isStart ? start : end;
         new TimePickerDialog(this, new TimePickerDialog.OnTimeSetListener() {
@@ -118,13 +267,13 @@ public class MainActivity extends Activity {
         }, m / 60, m % 60, true).show();
     }
 
-    private void chooseApps() {
+    private void chooseApps(final android.content.SharedPreferences store, final String key, String title) {
         final PackageManager pm = getPackageManager();
         List<ResolveInfo> apps = pm.queryIntentActivities(
             new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
         Collections.sort(apps, new ResolveInfo.DisplayNameComparator(pm));
         final Set<String> chosen = new HashSet<String>(
-            GameTime.prefs(this).getStringSet("extra", new HashSet<String>()));
+            store.getStringSet(key, new HashSet<String>()));
         final List<String> packages = new ArrayList<String>();
         List<String> names = new ArrayList<String>();
         for (ResolveInfo r : apps) {
@@ -135,7 +284,7 @@ public class MainActivity extends Activity {
         }
         boolean[] ticked = new boolean[packages.size()];
         for (int i = 0; i < ticked.length; i++) ticked[i] = chosen.contains(packages.get(i));
-        new AlertDialog.Builder(this).setTitle("Also treat as games")
+        new AlertDialog.Builder(this).setTitle(title)
             .setMultiChoiceItems(names.toArray(new String[0]), ticked, new DialogInterface.OnMultiChoiceClickListener() {
                 public void onClick(DialogInterface d, int i, boolean on) {
                     if (on) chosen.add(packages.get(i)); else chosen.remove(packages.get(i));
@@ -143,24 +292,33 @@ public class MainActivity extends Activity {
             })
             .setPositiveButton("Done", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) {
-                    GameTime.prefs(MainActivity.this).edit().putStringSet("extra", chosen).apply();
+                    store.edit().putStringSet(key, chosen).apply();
+                    refresh();
                 }
             })
             .setNegativeButton("Cancel", null).show();
     }
 
     private void askUnlock() {
+        withPasswords("Unlock game time", new Runnable() {
+            public void run() {
+                GameTime.prefs(MainActivity.this).edit().putBoolean("locked", false).apply();
+                releaseAdmin();
+                refresh();
+            }
+        });
+    }
+
+    private void withPasswords(String title, final Runnable then) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         final EditText[] pw = new EditText[Passwords.ALL.length];
         for (int i = 0; i < pw.length; i++) box.addView(pw[i] = passwordField(i));
-        new AlertDialog.Builder(this).setTitle("Unlock game time").setView(box)
+        new AlertDialog.Builder(this).setTitle(title).setView(box)
             .setPositiveButton("Unlock", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) {
                     if (!correct(pw)) { toast("All 3 passwords must be correct"); return; }
-                    GameTime.prefs(MainActivity.this).edit().putBoolean("locked", false).apply();
-                    releaseAdmin();
-                    refresh();
+                    then.run();
                 }
             })
             .setNegativeButton("Cancel", null).show();
@@ -201,10 +359,10 @@ public class MainActivity extends Activity {
                 "Stops MAAR Blocker being uninstalled until you enter an unlock password."));
     }
 
-    /** Frees the app for uninstalling once both short video blocking and game time are unlocked. */
+    /** Frees the app for uninstalling once short video blocking is stopped and nothing is locked. */
     private void releaseAdmin() {
         boolean paused = getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false);
-        if (!paused || GameTime.locked(this) || !adminOn()) return;
+        if (!paused || Locks.any(this) || !adminOn()) return;
         policy().removeActiveAdmin(admin());
         toast("Uninstall protection is off");
     }
@@ -238,6 +396,7 @@ public class MainActivity extends Activity {
         save.setEnabled(!locked);
         extra.setEnabled(!locked);
         unlock.setEnabled(locked);
+        refreshLocks();
     }
 
     @Override protected void onResume() {

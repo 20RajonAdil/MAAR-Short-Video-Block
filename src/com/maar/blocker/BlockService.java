@@ -19,6 +19,7 @@ public class BlockService extends AccessibilityService {
     private final Runnable tick = new Runnable() {
         public void run() {
             AccessibilityNodeInfo r = getRootInActiveWindow();
+            stopLink(r);
             stopGame(r != null && r.getPackageName() != null ? r.getPackageName().toString() : front);
             timer.postDelayed(this, 5000);
         }
@@ -34,7 +35,39 @@ public class BlockService extends AccessibilityService {
         return super.onUnbind(i);
     }
 
+    private static final String[] ADDRESS_BARS = {
+        "com.android.chrome:id/url_bar", "com.chrome.beta:id/url_bar", "com.brave.browser:id/url_bar",
+        "com.microsoft.emmx:id/url_bar", "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+        "org.mozilla.firefox:id/mozac_browser_toolbar_url_view", "com.opera.browser:id/url_field",
+        "com.duckduckgo.mobile.android:id/omnibarTextInput" };
+
+    /** Leaves a browser page whose address is on the blocked list. */
+    private void stopLink(AccessibilityNodeInfo root) {
+        if (root == null || root.getPackageName() == null || Locks.links(this).isEmpty()) return;
+        String p = root.getPackageName().toString();
+        for (String bar : ADDRESS_BARS) {
+            if (!bar.startsWith(p + ":")) continue;
+            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(bar)) {
+                // Not while the address is still being typed.
+                if (!n.isVisibleToUser() || n.isFocused() || n.getText() == null) continue;
+                long now = System.currentTimeMillis();
+                if (now - last > 1200 && Locks.blockedLink(this, n.getText().toString())) {
+                    last = now;
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    Toast.makeText(this, "This website is blocked by MAAR Blocker", Toast.LENGTH_SHORT).show();
+                }
+            }
+        }
+    }
+
     private void stopGame(String pkg) {
+        if (Locks.blocked(this, pkg)) {
+            front = "";
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            Toast.makeText(this, "Blocked for another " + (Locks.left(this) + 59999) / 60000 + " minutes",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (!GameTime.blocked(this, pkg)) return;
         front = "";
         performGlobalAction(GLOBAL_ACTION_HOME);
@@ -50,11 +83,12 @@ public class BlockService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || root.getPackageName() == null) return;
         String p = root.getPackageName().toString();
+        stopLink(root);
         boolean paused = getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false);
         boolean settings = p.contains("settings") || p.contains("packageinstaller")
             || p.contains("permissioncontroller");
         // While games are locked, settings stay protected even if short video blocking is stopped.
-        if (paused && !(settings && GameTime.locked(this))) { cover(false); return; }
+        if (paused && !(settings && Locks.any(this))) { cover(false); return; }
 
         boolean tiktok = p.equals("com.zhiliaoapp.musically") || p.equals("com.ss.android.ugc.trill");
         // TikTok: cover the feed but leave the bottom bar, so + (upload) and Profile still work.

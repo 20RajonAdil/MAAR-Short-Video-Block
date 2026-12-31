@@ -81,11 +81,31 @@ public class MainActivity extends Activity {
             }
         });
 
+        heading(l, "Uninstall", "Enter all 3 passwords to remove every lock and uninstall in one go.");
+        button(l, "Unlock everything and uninstall", GREY, new Runnable() { public void run() { uninstall(); } });
+
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
         scroll.setFitsSystemWindows(true);
         scroll.addView(l);
         setContentView(scroll);
+    }
+
+    private void uninstall() {
+        withPasswords("Unlock everything and uninstall", new Runnable() {
+            public void run() {
+                Locks.times(MainActivity.this).edit().clear().apply();
+                Locks.prefs(MainActivity.this).edit().clear().apply();
+                setPaused(true);
+                releaseAdmin();
+                // Android needs a moment to drop uninstall protection before the uninstall screen.
+                new android.os.Handler().postDelayed(new Runnable() {
+                    public void run() {
+                        startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + getPackageName())));
+                    }
+                }, 1500);
+            }
+        });
     }
 
     private void toggle() {

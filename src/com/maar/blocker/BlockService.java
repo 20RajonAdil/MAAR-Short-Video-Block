@@ -51,7 +51,8 @@ public class BlockService extends AccessibilityService {
         if (root == null || root.getPackageName() == null) return;
         String p = root.getPackageName().toString();
         boolean paused = getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false);
-        boolean settings = p.contains("settings") || p.contains("packageinstaller");
+        boolean settings = p.contains("settings") || p.contains("packageinstaller")
+            || p.contains("permissioncontroller");
         // While games are locked, settings stay protected even if short video blocking is stopped.
         if (paused && !(settings && GameTime.locked(this))) { cover(false); return; }
 
@@ -68,12 +69,12 @@ public class BlockService extends AccessibilityService {
             block = text(root, "Original audio") || text(root, "Reel details");
         else if (tiktok)
             block = text(root, "Add comment");
-        else if (settings)
-            block = text(root, "MAAR Blocker") // stops switching off or uninstalling without a password
-                // ...but let the "activate device admin" screen through while protection is still off
-                && !(text(root, "until you enter an unlock password") && !((android.app.admin.DevicePolicyManager)
-                    getSystemService(DEVICE_POLICY_SERVICE)).isAdminActive(
-                    new android.content.ComponentName(this, AdminReceiver.class)));
+        // Any settings or uninstall screen naming the app (device admin, accessibility, app info) goes Home.
+        else if (settings && text(root, "MAAR Blocker") && !activating(root, p)) {
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            Toast.makeText(this, "Enter the 3 passwords in MAAR Blocker first", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         long now = System.currentTimeMillis();
         if (block && now - last > 1200) {
@@ -81,6 +82,16 @@ public class BlockService extends AccessibilityService {
             performGlobalAction(GLOBAL_ACTION_BACK);
             Toast.makeText(this, "Blocked by MAAR Blocker", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /** Lets the "activate device admin" screen through, only while the admin is not active yet. */
+    private boolean activating(AccessibilityNodeInfo root, String p) {
+        android.app.admin.DevicePolicyManager d =
+            (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+        if (d.isAdminActive(new android.content.ComponentName(this, AdminReceiver.class))) return false;
+        if (p.contains("packageinstaller") || text(root, "Uninstall") || text(root, "Force stop")) return false;
+        return text(root, "until you enter an unlock password")
+            || System.currentTimeMillis() < getSharedPreferences("s", MODE_PRIVATE).getLong("grace", 0);
     }
 
     private boolean id(AccessibilityNodeInfo root, String pkg, String name) {

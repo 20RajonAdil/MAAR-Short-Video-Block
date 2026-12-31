@@ -21,6 +21,7 @@ public class MainActivity extends Activity {
     private TextView status, gameStatus;
     private Button from, to, save, unlock, extra;
     private int start, end;
+    private boolean asked;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -34,12 +35,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
         });
         button(l, "2. Turn on uninstall protection", new View.OnClickListener() {
-            public void onClick(View v) {
-                startActivity(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin())
-                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "Stops MAAR Blocker being uninstalled until you enter an unlock password."));
-            }
+            public void onClick(View v) { activateAdmin(); }
         });
         TextView info = new TextView(this);
         info.setText("\nTo stop the blocker, email " + Passwords.EMAIL + " to get your 3 passwords.\n");
@@ -51,29 +47,17 @@ public class MainActivity extends Activity {
         }
         button(l, "Stop blocking", new View.OnClickListener() {
             public void onClick(View v) {
-                boolean ok = true;
-                ok = correct(pw);
-                if (ok) setPaused(true);
-                else Toast.makeText(MainActivity.this, "All 3 passwords must be correct", Toast.LENGTH_SHORT).show();
+                if (correct(pw)) {
+                    setPaused(true);
+                    releaseAdmin();
+                } else toast("All 3 passwords must be correct");
                 for (EditText e : pw) e.setText("");
             }
         });
         button(l, "Start blocking again", new View.OnClickListener() {
-            public void onClick(View v) { setPaused(false); }
-        });
-        button(l, "Allow uninstall (stop blocking first)", new View.OnClickListener() {
             public void onClick(View v) {
-                if (GameTime.locked(MainActivity.this)) {
-                    Toast.makeText(MainActivity.this, "Unlock game time first", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                if (!getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false)) {
-                    Toast.makeText(MainActivity.this, "Enter all 3 passwords first", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                DevicePolicyManager d = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
-                if (d.isAdminActive(admin())) d.removeActiveAdmin(admin());
-                Toast.makeText(MainActivity.this, "You can uninstall now", Toast.LENGTH_SHORT).show();
+                setPaused(false);
+                if (!adminOn()) activateAdmin();
             }
         });
         button(l, "Email for passwords", new View.OnClickListener() {
@@ -113,6 +97,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 if (start == end) { toast("Start and end must be different"); return; }
                 if (!enabled()) { toast("Enable the blocker in Accessibility first"); return; }
+                if (!adminOn()) { activateAdmin(); toast("Activate protection, then tap Save and lock again"); return; }
                 GameTime.prefs(MainActivity.this).edit().putInt("start", start).putInt("end", end)
                     .putBoolean("locked", true).apply();
                 refresh();
@@ -174,6 +159,7 @@ public class MainActivity extends Activity {
                 public void onClick(DialogInterface d, int w) {
                     if (!correct(pw)) { toast("All 3 passwords must be correct"); return; }
                     GameTime.prefs(MainActivity.this).edit().putBoolean("locked", false).apply();
+                    releaseAdmin();
                     refresh();
                 }
             })
@@ -202,6 +188,27 @@ public class MainActivity extends Activity {
 
     private ComponentName admin() { return new ComponentName(this, AdminReceiver.class); }
 
+    private DevicePolicyManager policy() { return (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE); }
+
+    private boolean adminOn() { return policy().isAdminActive(admin()); }
+
+    private void activateAdmin() {
+        if (adminOn()) { toast("Uninstall protection is already on"); return; }
+        getSharedPreferences("s", MODE_PRIVATE).edit().putLong("grace", System.currentTimeMillis() + 60000).apply();
+        startActivity(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+            .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin())
+            .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Stops MAAR Blocker being uninstalled until you enter an unlock password."));
+    }
+
+    /** Frees the app for uninstalling once both short video blocking and game time are unlocked. */
+    private void releaseAdmin() {
+        boolean paused = getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false);
+        if (!paused || GameTime.locked(this) || !adminOn()) return;
+        policy().removeActiveAdmin(admin());
+        toast("Uninstall protection is off");
+    }
+
     private Button button(LinearLayout l, String text, View.OnClickListener c) {
         Button b = new Button(this);
         b.setText(text);
@@ -219,6 +226,7 @@ public class MainActivity extends Activity {
         boolean paused = getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false);
         boolean enabled = enabled();
         status.setText(!enabled ? "Blocker is NOT enabled yet" : paused ? "Blocking is stopped" : "Blocking is ON");
+        if (enabled && !paused && !adminOn()) status.append("\nUninstall protection is OFF: tap step 2");
         boolean locked = GameTime.locked(this);
         if (locked) { start = GameTime.prefs(this).getInt("start", start); end = GameTime.prefs(this).getInt("end", end); }
         gameStatus.setText(locked ? "Locked. Games only open " + GameTime.clock(start) + " to " + GameTime.clock(end)
@@ -232,5 +240,11 @@ public class MainActivity extends Activity {
         unlock.setEnabled(locked);
     }
 
-    @Override protected void onResume() { super.onResume(); refresh(); }
+    @Override protected void onResume() {
+        super.onResume();
+        refresh();
+        // Like MAAR Shield: once the blocker is on, ask for uninstall protection straight away.
+        boolean paused = getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false);
+        if (!asked && !paused && enabled() && !adminOn()) { asked = true; activateAdmin(); }
+    }
 }

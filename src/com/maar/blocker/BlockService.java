@@ -15,12 +15,12 @@ public class BlockService extends AccessibilityService {
     private TextView cover;
     private String front = "";
     private final android.os.Handler timer = new android.os.Handler();
-    // A running game sends few or no events, so also check every few seconds for the window closing.
+    // A running app sends few or no events, so also check every few seconds for the window closing.
     private final Runnable tick = new Runnable() {
         public void run() {
             AccessibilityNodeInfo r = getRootInActiveWindow();
             stopLink(r);
-            stopGame(r != null && r.getPackageName() != null ? r.getPackageName().toString() : front);
+            stopApp(r != null && r.getPackageName() != null ? r.getPackageName().toString() : front);
             timer.postDelayed(this, 5000);
         }
     };
@@ -60,25 +60,19 @@ public class BlockService extends AccessibilityService {
         }
     }
 
-    private void stopGame(String pkg) {
-        if (Locks.blocked(this, pkg)) {
-            front = "";
-            performGlobalAction(GLOBAL_ACTION_HOME);
-            Toast.makeText(this, "Blocked for another " + (Locks.left(this) + 59999) / 60000 + " minutes",
-                Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (!GameTime.blocked(this, pkg)) return;
+    private void stopApp(String pkg) {
+        if (!Locks.blocked(this, pkg)) return;
         front = "";
         performGlobalAction(GLOBAL_ACTION_HOME);
-        Toast.makeText(this, "Games are locked until " + GameTime.clock(
-            GameTime.prefs(this).getInt("start", 1200)), Toast.LENGTH_SHORT).show();
+        int[] w = Locks.window(this, pkg);
+        Toast.makeText(this, w[0] == w[1] ? "This app is always blocked"
+            : "Blocked until " + Locks.clock(w[0]), Toast.LENGTH_SHORT).show();
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null) {
             front = e.getPackageName().toString();
-            stopGame(front);
+            stopApp(front);
         }
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || root.getPackageName() == null) return;
@@ -87,7 +81,7 @@ public class BlockService extends AccessibilityService {
         boolean paused = getSharedPreferences("s", MODE_PRIVATE).getBoolean("paused", false);
         boolean settings = p.contains("settings") || p.contains("packageinstaller")
             || p.contains("permissioncontroller");
-        // While games are locked, settings stay protected even if short video blocking is stopped.
+        // While anything is locked, settings stay protected even if short video blocking is stopped.
         if (paused && !(settings && Locks.any(this))) { cover(false); return; }
 
         boolean tiktok = p.equals("com.zhiliaoapp.musically") || p.equals("com.ss.android.ugc.trill");

@@ -2,38 +2,38 @@ package com.maar.blocker;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.SystemClock;
-import android.provider.Settings;
+import java.util.Calendar;
 import java.util.HashSet;
 import java.util.Set;
 
-/** The timed app block and the blocked links. Both stay on when short video blocking is stopped. */
+/** Daily app schedules and blocked links. Both stay on when short video blocking is stopped. */
 final class Locks {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("locks", Context.MODE_PRIVATE); }
-
-    static Set<String> apps(Context c) { return new HashSet<String>(prefs(c).getStringSet("apps", new HashSet<String>())); }
-
+    static SharedPreferences times(Context c) { return c.getSharedPreferences("schedules", Context.MODE_PRIVATE); }
     static Set<String> links(Context c) { return new HashSet<String>(prefs(c).getStringSet("links", new HashSet<String>())); }
 
-    private static int boot(Context c) { return Settings.Global.getInt(c.getContentResolver(), "boot_count", 0); }
-
-    static void start(Context c, long millis) {
-        prefs(c).edit().putLong("until", System.currentTimeMillis() + millis)
-            .putLong("elapsed", SystemClock.elapsedRealtime() + millis).putInt("boot", boot(c)).apply();
+    /** Minutes after midnight. The same start and end means blocked all day, every day. */
+    static void set(Context c, String pkg, int start, int end) { times(c).edit().putString(pkg, start + "," + end).apply(); }
+    static void remove(Context c, String pkg) { times(c).edit().remove(pkg).apply(); }
+    static int[] window(Context c, String pkg) {
+        String v = times(c).getString(pkg, null);
+        if (v == null) return null;
+        String[] s = v.split(",");
+        return new int[] { Integer.parseInt(s[0]), Integer.parseInt(s[1]) };
     }
 
-    static void stop(Context c) { prefs(c).edit().remove("until").remove("elapsed").apply(); }
-
-    /** Time left. Changing the phone's clock does not shorten it unless the phone is also restarted. */
-    static long left(Context c) {
-        SharedPreferences p = prefs(c);
-        if (!p.contains("until")) return 0;
-        long ms = p.getInt("boot", -1) == boot(c) ? p.getLong("elapsed", 0) - SystemClock.elapsedRealtime()
-            : p.getLong("until", 0) - System.currentTimeMillis();
-        return Math.max(0, ms);
+    /** True outside the app's allowed hours, in the phone's own time zone. Windows may pass midnight. */
+    static boolean blocked(Context c, String pkg) {
+        int[] w = window(c, pkg);
+        if (w == null) return false;
+        if (w[0] == w[1]) return true;
+        Calendar n = Calendar.getInstance();
+        int now = n.get(Calendar.HOUR_OF_DAY) * 60 + n.get(Calendar.MINUTE);
+        boolean open = w[0] < w[1] ? now >= w[0] && now < w[1] : now >= w[0] || now < w[1];
+        return !open;
     }
 
-    static boolean blocked(Context c, String pkg) { return left(c) > 0 && apps(c).contains(pkg); }
+    static String clock(int m) { return String.format(java.util.Locale.UK, "%02d:%02d", m / 60, m % 60); }
 
     static boolean blockedLink(Context c, String address) {
         for (String rule : links(c)) if (Links.matches(rule, address)) return true;
@@ -41,5 +41,5 @@ final class Locks {
     }
 
     /** True while anything is locked, so settings and uninstalling stay protected. */
-    static boolean any(Context c) { return GameTime.locked(c) || left(c) > 0 || !links(c).isEmpty(); }
+    static boolean any(Context c) { return !times(c).getAll().isEmpty() || !links(c).isEmpty(); }
 }

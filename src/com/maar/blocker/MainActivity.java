@@ -235,7 +235,7 @@ public class MainActivity extends Activity {
 
     private boolean correct(EditText[] pw) {
         boolean ok = true;
-        for (int i = 0; i < pw.length; i++) ok &= pw[i].getText().toString().trim().equals(Passwords.ALL[i]);
+        for (int i = 0; i < pw.length; i++) ok &= Passwords.matches(i, pw[i].getText().toString().trim());
         return ok;
     }
 

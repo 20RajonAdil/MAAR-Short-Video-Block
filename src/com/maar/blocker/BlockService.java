@@ -97,6 +97,14 @@ public class BlockService extends AccessibilityService {
             block = text(root, "Original audio") || text(root, "Reel details");
         else if (tiktok)
             block = text(root, "Add comment");
+        // Stops schedules being dodged by changing the phone's clock or time zone.
+        else if (settings && !Locks.times(this).getAll().isEmpty() && (text(root, "Set time automatically")
+                || text(root, "Automatic date and time") || text(root, "Set time zone automatically")
+                || text(root, "Automatic time zone"))) {
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            Toast.makeText(this, "Date and time are locked while app schedules are on", Toast.LENGTH_SHORT).show();
+            return;
+        }
         // Any settings or uninstall screen naming the app (device admin, accessibility, app info) goes Home.
         else if (settings && text(root, "MAAR Blocker") && !activating(root, p)) {
             performGlobalAction(GLOBAL_ACTION_HOME);
